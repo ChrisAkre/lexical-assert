@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import {
+  LexicalAssert,
+  StructuralAssertionError,
+  Tokenizer,
+  toEqualStructurally,
+} from '../src/index.js';
+
+expect.extend({ toEqualStructurally });
+
+declare module 'vitest' {
+  interface Assertion<T = any> {
+    toEqualStructurally(expected: string, tokenizer?: Tokenizer): T;
+  }
+  interface AsymmetricMatchersContaining {
+    toEqualStructurally(expected: string, tokenizer?: Tokenizer): any;
+  }
+}
+
+describe('LexicalAssert', () => {
+  it('detects decimal number spacing mismatch', () => {
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, '2.5', '2 . 5'),
+    ).toThrow(StructuralAssertionError);
+  });
+
+  it('passes when tokens match despite whitespace differences', () => {
+    const expected = 'public   class  Foo  { }';
+    const actual = 'public class Foo {}';
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        expected,
+        actual,
+      ),
+    ).not.toThrow();
+  });
+
+  it('preserves expected formatting on failing comparison', () => {
+    const expected = 'public   class  Foo  { }';
+    const actual = 'public class Bar {}';
+
+    let caught: unknown;
+    try {
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        expected,
+        actual,
+      );
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(StructuralAssertionError);
+    const error = caught as StructuralAssertionError;
+    expect(error.actual).toBe('public   class  Bar  { }');
+    expect(error.expected).toBe(expected);
+    expect(error.showDiff).toBe(true);
+  });
+
+  it('reformats structurally identical actual string to expected string', () => {
+    const expected = 'a.b (  c  )';
+    const actual = 'a . b(c)';
+
+    const reformatted = LexicalAssert.reformatActual(
+      Tokenizer.JAVA_CODE,
+      expected,
+      actual,
+    );
+
+    expect(reformatted).toBe(expected);
+  });
+
+  it('handles inline insertion', () => {
+    const expected = '[a c d]';
+    const actual = '[a b c d]';
+
+    const reformatted = LexicalAssert.reformatActual(
+      Tokenizer.JAVA_CODE,
+      expected,
+      actual,
+    );
+
+    expect(reformatted).toBe(actual);
+  });
+
+  it('preserves multiline newline on single-line insertion', () => {
+    const expected = 'SELECT id, phone\nFROM users';
+    const actual = 'SELECT id,phone, email FROM users';
+
+    const reformatted = LexicalAssert.reformatActual(
+      Tokenizer.JAVA_CODE,
+      expected,
+      actual,
+    );
+
+    expect(reformatted).toBe('SELECT id, phone, email\nFROM users');
+  });
+
+  it('supports fluent assertThatStructurally API', () => {
+    const actual = 'select first,last from users';
+    const expected = [
+      'SELECT',
+      '  first,',
+      '  last',
+      'FROM',
+      '  users',
+    ].join('\n');
+
+    expect(() =>
+      LexicalAssert.assertThatStructurally(actual)
+        .usingTokenizer(Tokenizer.SQL)
+        .isEqualTo(expected),
+    ).not.toThrow();
+  });
+
+  it('supports custom regex tokenizers from string and RegExp with or without g flag', () => {
+    const fromString = Tokenizer.ofRegex('[a-zA-Z0-9]+|[^a-zA-Z0-9\\s]');
+    const fromNonGlobalRegExp = Tokenizer.ofRegex(/[a-zA-Z0-9]+|[^a-zA-Z0-9\s]/);
+    const fromGlobalRegExp = Tokenizer.ofRegex(/[a-zA-Z0-9]+|[^a-zA-Z0-9\s]/g);
+
+    const expected = 'foo(bar, baz)';
+    const actual = 'foo ( bar , baz )';
+
+    for (const tokenizer of [
+      fromString,
+      fromNonGlobalRegExp,
+      fromGlobalRegExp,
+    ]) {
+      // Call twice to verify stateful RegExp lastIndex does not leak across calls
+      expect(() =>
+        LexicalAssert.assertStructuralEquals(tokenizer, expected, actual),
+      ).not.toThrow();
+      expect(() =>
+        LexicalAssert.assertStructuralEquals(tokenizer, expected, actual),
+      ).not.toThrow();
+    }
+  });
+
+  it('supports expect.extend({ toEqualStructurally }) matcher', () => {
+    expect('public class Foo{public void bar(){}}').toEqualStructurally(
+      'public class Foo {\n    public void bar() {}\n}',
+    );
+
+    expect('select a,b from tbl').toEqualStructurally(
+      'SELECT\n  a,\n  b\nFROM tbl',
+      Tokenizer.SQL,
+    );
+
+    expect('public class Bar {}').not.toEqualStructurally(
+      'public class Foo {}',
+    );
+
+    const failureResult = toEqualStructurally.call(
+      undefined,
+      'public class Bar {}',
+      'public   class  Foo  { }',
+    );
+    expect(failureResult.pass).toBe(false);
+    expect(failureResult.expected).toBe('public   class  Foo  { }');
+    expect(failureResult.actual).toBe('public   class  Bar  { }');
+    expect(failureResult.message()).toContain('Expected strings to be structurally equal');
+  });
+});
