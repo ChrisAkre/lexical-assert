@@ -178,4 +178,30 @@ public interface Tokenizer {
         }
         return tokens;
     };
+
+    /**
+     * A tokenizer for C# source code.
+     */
+    Tokenizer CSHARP = Tokenizer.ofRegex(
+            Pattern.compile("(?x)\n" +
+            "\\$*\"\"\"[\\s\\S]*?\"\"\"                                          # 1. Raw string literals (C# 11+)\n" +
+            "|                                                                  # OR\n" +
+            "(?:\\$@|@\\$)\"(?:\"\"|[^\"])*\"                                    # 2. Interpolated verbatim strings\n" +
+            "|                                                                  # OR\n" +
+            "@\"(?:\"\"|[^\"])*\"                                               # 3. Verbatim strings\n" +
+            "|                                                                  # OR\n" +
+            "\\$\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"                                  # 4. Interpolated regular strings\n" +
+            "|                                                                  # OR\n" +
+            "\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"(?:u8|U8)?                           # 5. Regular and UTF-8 strings\n" +
+            "|                                                                  # OR\n" +
+            "'(?:\\\\[\\s\\S]|[^'\\\\])*'                                       # 6. Character literals\n" +
+            "|                                                                  # OR\n" +
+            "@[a-zA-Z_][a-zA-Z0-9_]*                                           # 7. Verbatim identifiers\n" +
+            "|                                                                  # OR\n" +
+            "[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDmM]?          # 8. Decimal / floating-point literals\n" +
+            "|                                                                  # OR\n" +
+            "[a-zA-Z0-9_]+                                                      # 9. Words (Identifiers, Numbers, Keywords)\n" +
+            "|                                                                  # OR\n" +
+            "[^a-zA-Z0-9_\\s]                                                   # 10. Symbols (Operators, Punctuation)")
+    );
 }

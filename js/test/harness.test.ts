@@ -51,6 +51,7 @@ const TOKENIZERS: Record<string, Tokenizer> = {
   json: Tokenizer.JSON,
   sql: Tokenizer.SQL,
   sql_with_comments: Tokenizer.SQL_IGNORING_COMMENTS,
+  csharp: Tokenizer.CSHARP,
 };
 
 describe('LexicalAssert shared test fixtures', () => {

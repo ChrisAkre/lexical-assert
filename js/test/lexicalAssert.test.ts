@@ -162,4 +162,30 @@ describe('LexicalAssert', () => {
     expect(failureResult.actual).toBe('public   class  Bar  { }');
     expect(failureResult.message()).toContain('Expected strings to be structurally equal');
   });
+
+  it('supports C# numeric literals, verbatim identifiers, verbatim strings, and nested generics', () => {
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.CSHARP,
+        '1_000.50m',
+        '1_000 . 50m',
+      ),
+    ).toThrow(StructuralAssertionError);
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.CSHARP,
+        'string @class',
+        'string @ class',
+      ),
+    ).toThrow(StructuralAssertionError);
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.CSHARP,
+        'Dictionary<string, List<int>> map = new() { ["root"] = @"C:\\temp\\" };',
+        'Dictionary<string, List<int> > map = new ( ) { [ "root" ] = @"C:\\temp\\" } ;',
+      ),
+    ).not.toThrow();
+  });
 });
