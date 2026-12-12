@@ -81,4 +81,19 @@ public class LexicalAssertTest {
                 .usingTokenizer(Tokenizer.SQL)
                 .isEqualTo(expected);
     }
+
+    @Test
+    public void testCSharpNumericLiteralAndVerbatimIdentifier() {
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, "1_000.50m", "1_000 . 50m"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, "string @class", "string @ class"));
+    }
+
+    @Test
+    public void testCSharpVerbatimStringWithTrailingBackslashAndGenerics() {
+        String expected = "Dictionary<string, List<int>> map = new() { [\"root\"] = @\"C:\\temp\\\" };";
+        String actual = "Dictionary<string, List<int> > map = new ( ) { [ \"root\" ] = @\"C:\\temp\\\" } ;";
+        LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, expected, actual);
+    }
 }

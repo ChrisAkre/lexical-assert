@@ -149,6 +149,10 @@ const SQL_IGNORING_COMMENTS: Tokenizer = {
   },
 };
 
+const CSHARP: Tokenizer = ofRegex(
+  /\$*"""[\s\S]*?"""|(?:\$@|@\$)"(?:""|[^"])*"|@"(?:""|[^"])*"|\$"(?:\\[\s\S]|[^"\\])*"|"(?:\\[\s\S]|[^"\\])*"(?:u8|U8)?|'(?:\\[\s\S]|[^'\\])*'|@[a-zA-Z_][a-zA-Z0-9_]*|[0-9][0-9_]*\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDmM]?|[a-zA-Z0-9_]+|[^a-zA-Z0-9_\s]/g,
+);
+
 /**
  * Built-in tokenizers and factories for custom regex-based tokenizers.
  */
@@ -159,4 +163,5 @@ export const Tokenizer = {
   JSON: JSON_TOKENIZER,
   SQL,
   SQL_IGNORING_COMMENTS,
+  CSHARP,
 } as const;

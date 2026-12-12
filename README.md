@@ -130,6 +130,7 @@ The library comes with several pre-configured tokenizers out of the box:
 *   **`Tokenizer.JSON`**: Tailored for JSON payloads. Treats `-` and `.` as distinct punctuation to maintain strict structural bounds.
 *   **`Tokenizer.SQL`**: Tailored for ANSI SQL. Handles `'...'` strings (with `''` escapes), `""` quoted identifiers, and standard symbols. Unquoted identifiers are compared case-insensitively.
 *   **`Tokenizer.SQL_IGNORING_COMMENTS`**: Same as `Tokenizer.SQL`, while ignoring `-- ...` and `/* ... */` SQL comments.
+*   **`Tokenizer.CSHARP`**: Tailored for C# source code. Handles regular, verbatim (`@"..."`), interpolated (`$"..."`, `$@"..."`), UTF-8 (`"..."u8`), and raw (`"""..."""`) string literals, verbatim identifiers (`@class`), numeric literals with `_` separators and suffixes (`1_000.50m`), and standard symbols.
 
 ### Custom Tokenizers
 
