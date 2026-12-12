@@ -1,4 +1,4 @@
-name: Publish Release to Maven Central
+name: Publish Release to Maven Central and npm
 
 on:
   push:
@@ -11,6 +11,7 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write
 
     steps:
       - name: Checkout Source
@@ -28,6 +29,11 @@ jobs:
           server-password: MAVEN_PASSWORD
           cache: maven
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Import GPG Key
         uses: crazy-max/ghaction-import-gpg@v6
         with:
@@ -39,9 +45,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Execute Release
+      - name: Prepare Release
+        working-directory: java
         run: |
-          mvn --batch-mode release:prepare release:perform \
+          mvn --batch-mode release:prepare \
             -Psonatype \
             -Dpassword=${{ secrets.GITHUB_TOKEN }} \
             -Dgpg.passphrase="${GPG_PASSPHRASE}" \
@@ -50,3 +57,33 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_SIGNING_KEY_PASSPHRASE }}
           MAVEN_USERNAME: ${{ secrets.OSSRH_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.OSSRH_TOKEN }}
+
+      - name: Perform Release
+        working-directory: java
+        run: |
+          mvn --batch-mode release:perform \
+            -Psonatype \
+            -DpomFileName=java/pom.xml \
+            -Dpassword=${{ secrets.GITHUB_TOKEN }} \
+            -Dgpg.passphrase="${GPG_PASSPHRASE}" \
+            -Darguments="-DskipTests -Dprotoc.skip=true -Dgpg.loopback=true -Psonatype"
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_SIGNING_KEY_PASSPHRASE }}
+          MAVEN_USERNAME: ${{ secrets.OSSRH_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.OSSRH_TOKEN }}
+
+      - name: Configure npm registry auth
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Publish to npm
+        working-directory: java/target/checkout/js
+        run: |
+          npm ci
+          npm run build
+          npm test
+          npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

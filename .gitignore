@@ -1,2 +1,11 @@
 .idea/
-target
+target/
+node_modules/
+dist/
+*.tgz
+js/README.md
+js/LICENSE
+release.properties
+pom.xml.releaseBackup
+pom.xml.tag
+pom.xml.next
