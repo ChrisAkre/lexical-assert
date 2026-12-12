@@ -1,0 +1,61 @@
+{
+  "name": "lexical-assert",
+  "version": "0.1.2-SNAPSHOT",
+  "description": "A structural, offset-aware code comparison utility powered by the Myers diff algorithm.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChrisAkre/lexical-assert.git",
+    "directory": "js"
+  },
+  "homepage": "https://github.com/ChrisAkre/lexical-assert#readme",
+  "bugs": {
+    "url": "https://github.com/ChrisAkre/lexical-assert/issues"
+  },
+  "keywords": [
+    "assert",
+    "testing",
+    "diff",
+    "myers",
+    "codegen",
+    "snapshot",
+    "lexical",
+    "vitest",
+    "jest"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build && node -e \"const fs=require('fs');fs.copyFileSync('../README.md','README.md');fs.copyFileSync('../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"const fs=require('fs');fs.rmSync('README.md',{force:true});fs.rmSync('LICENSE',{force:true})\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsup": "^8.3.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "yaml": "^2.7.0"
+  }
+}

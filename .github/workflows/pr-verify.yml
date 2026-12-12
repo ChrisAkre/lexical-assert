@@ -23,3 +23,18 @@ jobs:
       run: mvn -B verify --file java/pom.xml
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+        cache-dependency-path: js/package-lock.json
+
+    - name: Verify JavaScript package
+      working-directory: js
+      run: |
+        npm ci
+        npm run typecheck
+        npm test
+        npm run build
