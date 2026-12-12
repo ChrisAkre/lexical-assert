@@ -20,7 +20,23 @@ import org.junit.jupiter.api.TestFactory;
 
 public class LexicalAssertHarnessTest {
 
-    private static final Path RESOURCES = Paths.get("src/test/resources");
+    private static final Path RESOURCES = findFixturesDir();
+
+    private static Path findFixturesDir() {
+        String configured = System.getProperty("test.fixtures.dir");
+        if (configured != null) {
+            return Paths.get(configured);
+        }
+        Path parentFixtures = Paths.get("../test-fixtures");
+        if (Files.isDirectory(parentFixtures)) {
+            return parentFixtures;
+        }
+        Path rootFixtures = Paths.get("test-fixtures");
+        if (Files.isDirectory(rootFixtures)) {
+            return rootFixtures;
+        }
+        throw new IllegalStateException("Could not locate test-fixtures directory");
+    }
 
 
     private static class ParsedFile {
@@ -74,7 +90,7 @@ public class LexicalAssertHarnessTest {
         try {
             final Tokenizer tokenizer = getTokenizer(langDir.getFileName().toString());
             return Files.list(langDir)
-                    .filter(p -> p.toString().endsWith(".expected." + langDir.getFileName().toString()))
+                    .filter(p -> Files.isRegularFile(p) && p.getFileName().toString().contains(".expected."))
                     .map(expectedPath -> processExpectedFile(tokenizer, expectedPath));
         } catch (IOException e) {
             throw new RuntimeException(e);

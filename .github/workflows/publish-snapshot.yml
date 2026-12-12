@@ -23,6 +23,7 @@ jobs:
           server-id: github # Must match the <id> in your pom.xml distributionManagement
 
       - name: Build and Deploy
+        working-directory: java
         # Running 'deploy' automatically runs 'verify' first
         run: mvn --batch-mode deploy -DskipTests=false
         env:
@@ -30,3 +31,5 @@ jobs:
 
       - name: Submit Dependency Snapshot
         uses: advanced-security/maven-dependency-submission-action@v5
+        with:
+          directory: java
