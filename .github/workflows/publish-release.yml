@@ -39,10 +39,25 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Execute Release
+      - name: Prepare Release
+        working-directory: java
         run: |
-          mvn --batch-mode release:prepare release:perform \
+          mvn --batch-mode release:prepare \
             -Psonatype \
+            -Dpassword=${{ secrets.GITHUB_TOKEN }} \
+            -Dgpg.passphrase="${GPG_PASSPHRASE}" \
+            -Darguments="-DskipTests -Dprotoc.skip=true -Dgpg.loopback=true -Psonatype"
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_SIGNING_KEY_PASSPHRASE }}
+          MAVEN_USERNAME: ${{ secrets.OSSRH_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.OSSRH_TOKEN }}
+
+      - name: Perform Release
+        working-directory: java
+        run: |
+          mvn --batch-mode release:perform \
+            -Psonatype \
+            -DpomFileName=java/pom.xml \
             -Dpassword=${{ secrets.GITHUB_TOKEN }} \
             -Dgpg.passphrase="${GPG_PASSPHRASE}" \
             -Darguments="-DskipTests -Dprotoc.skip=true -Dgpg.loopback=true -Psonatype"
