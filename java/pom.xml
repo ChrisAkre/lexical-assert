@@ -104,8 +104,8 @@
                         <artifactId>maven-release-plugin</artifactId>
                         <version>3.0.1</version>
                         <configuration>
-                            <preparationGoals>clean compile replacer:replace exec:exec@sync-js-version scm:checkin -Dmessage="chore: Sync README and JS package versions" -Dincludes=README.md,js/package.json,js/package-lock.json</preparationGoals>
-                            <completionGoals>exec:exec@sync-js-version scm:checkin -Dmessage="chore: Bump JS package version for next development iteration" -Dincludes=js/package.json,js/package-lock.json</completionGoals>
+                            <preparationGoals>clean compile replacer:replace exec:exec@sync-js-version exec:exec@commit-release-sync</preparationGoals>
+                            <completionGoals>exec:exec@sync-js-version exec:exec@commit-dev-sync</completionGoals>
                         </configuration>
                     </plugin>
                     <plugin>
@@ -123,6 +123,28 @@
                                         <argument>${project.version}</argument>
                                         <argument>--no-git-tag-version</argument>
                                         <argument>--allow-same-version</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>commit-release-sync</id>
+                                <configuration>
+                                    <executable>sh</executable>
+                                    <workingDirectory>${project.basedir}/..</workingDirectory>
+                                    <arguments>
+                                        <argument>-c</argument>
+                                        <argument>git add -- README.md js/package.json js/package-lock.json &amp;&amp; (git diff --cached --quiet || git commit -m "chore: Sync README and JS package versions")</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>commit-dev-sync</id>
+                                <configuration>
+                                    <executable>sh</executable>
+                                    <workingDirectory>${project.basedir}/..</workingDirectory>
+                                    <arguments>
+                                        <argument>-c</argument>
+                                        <argument>git add -- js/package.json js/package-lock.json &amp;&amp; (git diff --cached --quiet || git commit -m "chore: Bump JS package version for next development iteration")</argument>
                                     </arguments>
                                 </configuration>
                             </execution>
@@ -149,14 +171,6 @@
                                     <value><![CDATA[$1${project.version}$2]]></value>
                                 </replacement>
                             </replacements>
-                        </configuration>
-                    </plugin>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-scm-plugin</artifactId>
-                        <version>2.1.0</version>
-                        <configuration>
-                            <basedir>${project.basedir}/..</basedir>
                         </configuration>
                     </plugin>
                     <plugin>
