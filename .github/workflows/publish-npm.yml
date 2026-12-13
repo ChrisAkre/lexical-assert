@@ -1,0 +1,51 @@
+name: Publish npm Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Git tag to publish to npm (e.g. lexical-assert-0.1.2)'
+        required: true
+        type: string
+
+jobs:
+  publish-npm:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Verify non-SNAPSHOT version
+        working-directory: js
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "Package version: $VERSION"
+          if [[ "$VERSION" == *SNAPSHOT* ]]; then
+            echo "::error::Refusing to publish SNAPSHOT version ($VERSION) to npmjs.org"
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'npm'
+          cache-dependency-path: js/package-lock.json
+
+      - name: Build, Test, and Publish to npm
+        working-directory: js
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+          npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
