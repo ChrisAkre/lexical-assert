@@ -123,7 +123,9 @@ public interface Tokenizer {
             "|                     # OR\n" +
             "[a-zA-Z0-9_$]+        # 4. Words (Identifiers, Numbers, Keywords)\n" +
             "|                     # OR\n" +
-            "[^a-zA-Z0-9_$\\s]     # 5. Symbols (Everything else except whitespace)")
+            ">>>=|<<=|>>=|\\.\\.\\.|->|::|==|!=|<=|>=|&&|\\|\\||\\+\\+|--|<<|\\+=|-=|\\*=|/=|&=|\\|=|\\^=|%=  # 5. Multi-char operators (excluding >> and >>> for nested generics)\n" +
+            "|                     # OR\n" +
+            "[^a-zA-Z0-9_$\\s]     # 6. Symbols (Everything else except whitespace)")
     );
 
     /**
@@ -149,7 +151,9 @@ public interface Tokenizer {
             "|                     # OR\n" +
             "[a-zA-Z0-9_]+         # 3. Words (Identifiers, Numbers, Keywords)\n" +
             "|                     # OR\n" +
-            "[^a-zA-Z0-9_\\s]       # 4. Symbols (Operators, Punctuation)")
+            "<=>|->>|<>|!=|<=|>=|\\|\\||::|->|:=|=>  # 4. Multi-char operators\n" +
+            "|                     # OR\n" +
+            "[^a-zA-Z0-9_\\s]       # 5. Symbols (Operators, Punctuation)")
     );
 
     /**
@@ -168,7 +172,9 @@ public interface Tokenizer {
                 "|                     # OR\n" +
                 "[a-zA-Z0-9_]+         # 3. Words (Identifiers, Numbers, Keywords)\n" +
                 "|                     # OR\n" +
-                "[^a-zA-Z0-9_\\s]       # 4. Symbols (Operators, Punctuation)").matcher(s);
+                "<=>|->>|<>|!=|<=|>=|\\|\\||::|->|:=|=>  # 4. Multi-char operators\n" +
+                "|                     # OR\n" +
+                "[^a-zA-Z0-9_\\s]       # 5. Symbols (Operators, Punctuation)").matcher(s);
         while (m.find()) {
             String group = m.group();
             if (group.startsWith("--") || group.startsWith("/*")) {
@@ -202,6 +208,8 @@ public interface Tokenizer {
             "|                                                                  # OR\n" +
             "[a-zA-Z0-9_]+                                                      # 9. Words (Identifiers, Numbers, Keywords)\n" +
             "|                                                                  # OR\n" +
-            "[^a-zA-Z0-9_\\s]                                                   # 10. Symbols (Operators, Punctuation)")
+            ">>>=|<<=|>>=|\\?\\?=|=>|->|::|\\.\\.|\\?\\.|\\?\\?|==|!=|<=|>=|&&|\\|\\||\\+\\+|--|<<|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=  # 10. Multi-char operators\n" +
+            "|                                                                  # OR\n" +
+            "[^a-zA-Z0-9_\\s]                                                   # 11. Symbols (Operators, Punctuation)")
     );
 }
