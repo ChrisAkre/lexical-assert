@@ -20,7 +20,7 @@ Add the dependency to your `pom.xml` (usually in the `test` scope):
 <dependency>
     <groupId>dev.akre.test</groupId>
     <artifactId>lexical-assert</artifactId>
-    <version>0.1.1</version>
+    <version>0.1.2</version>
     <scope>test</scope>
 </dependency>
 ```
