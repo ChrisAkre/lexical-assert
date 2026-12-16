@@ -188,4 +188,95 @@ describe('LexicalAssert', () => {
       ),
     ).not.toThrow();
   });
+
+  it('distinguishes multi-character operators in JAVA_CODE while preserving generic spacing', () => {
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        'a++ + b',
+        'a+++b',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        'a-- - b',
+        'a---b',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        'List<List<String>> x = new ArrayList<>();',
+        'List<List<String> > x = new ArrayList< >();',
+      ),
+    ).not.toThrow();
+
+    for (const [expected, actual] of [
+      ['a++ + b', 'a + ++b'],
+      ['a-- - b', 'a - --b'],
+      ['x -> x += 1', 'x - > x + = 1'],
+      ['Foo::bar', 'Foo : : bar'],
+      ['void f(String... args)', 'void f(String . . . args)'],
+      ['x >>>= 1', 'x >> >= 1'],
+    ] as const) {
+      expect(() =>
+        LexicalAssert.assertStructuralEquals(
+          Tokenizer.JAVA_CODE,
+          expected,
+          actual,
+        ),
+      ).toThrow(StructuralAssertionError);
+    }
+  });
+
+  it('distinguishes multi-character operators in CSHARP and SQL', () => {
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.CSHARP,
+        'a++ + b',
+        'a+++b',
+      ),
+    ).not.toThrow();
+
+    for (const [expected, actual] of [
+      ['a++ + b', 'a + ++b'],
+      ['x ??= y', 'x ? ?= y'],
+      ['user?.Name', 'user ? . Name'],
+      ['arr[0..5]', 'arr[0 . . 5]'],
+      ['obj.Prop != v', 'obj.Prop! = v'],
+    ] as const) {
+      expect(() =>
+        LexicalAssert.assertStructuralEquals(
+          Tokenizer.CSHARP,
+          expected,
+          actual,
+        ),
+      ).toThrow(StructuralAssertionError);
+    }
+
+    for (const [expected, actual] of [
+      ['SELECT * FROM t WHERE a <> b', 'SELECT * FROM t WHERE a < > b'],
+      ['SELECT * FROM t WHERE a != b', 'SELECT * FROM t WHERE a ! = b'],
+      ['SELECT * FROM t WHERE a >= b', 'SELECT * FROM t WHERE a > = b'],
+      [
+        "SELECT a || b, c::int, j->>'k'",
+        "SELECT a | | b, c : : int, j -> > 'k'",
+      ],
+    ] as const) {
+      expect(() =>
+        LexicalAssert.assertStructuralEquals(Tokenizer.SQL, expected, actual),
+      ).toThrow(StructuralAssertionError);
+    }
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.SQL_IGNORING_COMMENTS,
+        'SELECT * FROM t WHERE a <= b',
+        'SELECT * FROM t WHERE a < = b',
+      ),
+    ).toThrow(StructuralAssertionError);
+  });
 });

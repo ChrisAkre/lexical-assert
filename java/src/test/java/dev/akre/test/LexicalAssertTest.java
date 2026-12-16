@@ -96,4 +96,56 @@ public class LexicalAssertTest {
         String actual = "Dictionary<string, List<int> > map = new ( ) { [ \"root\" ] = @\"C:\\temp\\\" } ;";
         LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, expected, actual);
     }
+
+    @Test
+    public void testJavaMultiCharOperators() {
+        // Maximal munch: a+++b is lexed as (a++) + b
+        LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "a++ + b", "a+++b");
+        LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "a-- - b", "a---b");
+        // Diamond and nested generics still ignore internal whitespace
+        LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "List<List<String>> x = new ArrayList<>();", "List<List<String> > x = new ArrayList< >();");
+
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "a++ + b", "a + ++b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "a-- - b", "a - --b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "x -> x += 1", "x - > x + = 1"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "Foo::bar", "Foo : : bar"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "void f(String... args)", "void f(String . . . args)"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, "x >>>= 1", "x >> >= 1"));
+    }
+
+    @Test
+    public void testCSharpMultiCharOperators() {
+        LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, "a++ + b", "a+++b");
+
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, "a++ + b", "a + ++b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, "x ??= y", "x ? ?= y"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, "user?.Name", "user ? . Name"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, "arr[0..5]", "arr[0 . . 5]"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, "obj.Prop != v", "obj.Prop! = v"));
+    }
+
+    @Test
+    public void testSqlMultiCharOperators() {
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.SQL, "SELECT * FROM t WHERE a <> b", "SELECT * FROM t WHERE a < > b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.SQL, "SELECT * FROM t WHERE a != b", "SELECT * FROM t WHERE a ! = b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.SQL, "SELECT * FROM t WHERE a >= b", "SELECT * FROM t WHERE a > = b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.SQL, "SELECT a || b, c::int, j->>'k'", "SELECT a | | b, c : : int, j -> > 'k'"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.SQL_IGNORING_COMMENTS, "SELECT * FROM t WHERE a <= b", "SELECT * FROM t WHERE a < = b"));
+    }
 }
