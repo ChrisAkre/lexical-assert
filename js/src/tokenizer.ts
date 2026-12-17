@@ -113,20 +113,97 @@ function ofRegexUnquotedCaseInsensitive(regex: string | RegExp): Tokenizer {
   );
 }
 
-const JAVA_CODE: Tokenizer = ofRegex(
-  /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[0-9]+\.[0-9]+|[a-zA-Z0-9_$]+|>>>=|<<=|>>=|\.\.\.|->|::|==|!=|<=|>=|&&|\|\||\+\+|--|<<|\+=|-=|\*=|\/=|&=|\|=|\^=|%=|[^a-zA-Z0-9_$\s]/g,
+const COMMENT_BODY_PATTERN = /[a-zA-Z0-9_]+|[^a-zA-Z0-9_\s]/g;
+
+function appendCommentBodyTokens(
+  tokens: Token[],
+  body: string,
+  baseOffset: number,
+  factory: TokenFactory,
+): void {
+  const re = new RegExp(
+    COMMENT_BODY_PATTERN.source,
+    COMMENT_BODY_PATTERN.flags,
+  );
+  for (const match of body.matchAll(re)) {
+    const value = match[0];
+    const start = baseOffset + match.index!;
+    tokens.push(factory(value, start, start + value.length));
+  }
+}
+
+function withComments(
+  outerRegex: RegExp,
+  lineCommentPrefix: string,
+  factory: TokenFactory,
+): Tokenizer {
+  const sourceRegex = ensureGlobalRegExp(outerRegex);
+  const prefixLen = lineCommentPrefix.length;
+  return {
+    tokenize(text: string): Token[] {
+      const tokens: Token[] = [];
+      const re = new RegExp(sourceRegex.source, sourceRegex.flags);
+      for (const match of text.matchAll(re)) {
+        const group = match[0];
+        if (group.length === 0) {
+          continue;
+        }
+        const start = match.index!;
+        const end = start + group.length;
+        if (group.startsWith(lineCommentPrefix)) {
+          tokens.push(factory(lineCommentPrefix, start, start + prefixLen));
+          appendCommentBodyTokens(
+            tokens,
+            group.slice(prefixLen),
+            start + prefixLen,
+            factory,
+          );
+        } else if (group.startsWith('/*')) {
+          tokens.push(factory('/*', start, start + 2));
+          if (group.length >= 4 && group.endsWith('*/')) {
+            appendCommentBodyTokens(
+              tokens,
+              group.slice(2, -2),
+              start + 2,
+              factory,
+            );
+            tokens.push(factory('*/', end - 2, end));
+          } else {
+            appendCommentBodyTokens(tokens, group.slice(2), start + 2, factory);
+          }
+        } else {
+          tokens.push(factory(group, start, end));
+        }
+      }
+      return tokens;
+    },
+  };
+}
+
+const simpleTokenFactory: TokenFactory = (value, start, end) =>
+  new SimpleToken(value, start, end);
+
+const unquotedCaseInsensitiveFactory: TokenFactory = (value, start, end) =>
+  new UnquotedCaseInsensitiveToken(value, start, end);
+
+const JAVA_CODE: Tokenizer = withComments(
+  /\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"""[\s\S]*?"""|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[0-9]+\.[0-9]+|[a-zA-Z0-9_$]+|>>>=|<<=|>>=|\.\.\.|->|::|==|!=|<=|>=|&&|\|\||\+\+|--|<<|\+=|-=|\*=|\/=|&=|\|=|\^=|%=|[^a-zA-Z0-9_$\s]/g,
+  '//',
+  simpleTokenFactory,
 );
 
 const JSON_TOKENIZER: Tokenizer = ofRegex(
-  /"(?:\\[\s\S]|[^"\\])*"|[a-zA-Z0-9_]+|[^a-zA-Z0-9_\s]/g,
-);
-
-const SQL: Tokenizer = ofRegexUnquotedCaseInsensitive(
-  /'(?:''|[^'])*'|"(?:""|[^"])*"|[a-zA-Z0-9_]+|<=>|->>|<>|!=|<=|>=|\|\||::|->|:=|=>|[^a-zA-Z0-9_\s]/g,
+  /"(?:\\[^\r\n]|[^"\\\r\n])*"|[a-zA-Z0-9_]+|[^a-zA-Z0-9_\s]/g,
 );
 
 const SQL_COMMENTS_AND_TOKENS =
-  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|[a-zA-Z0-9_]+|<=>|->>|<>|!=|<=|>=|\|\||::|->|:=|=>|[^a-zA-Z0-9_\s]/g;
+  /--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:''|[^'])*'|"(?:""|[^"])*"|[a-zA-Z0-9_]+|<=>|->>|<>|!=|<=|>=|\|\||::|->|:=|=>|[^a-zA-Z0-9_\s]/g;
+
+const SQL: Tokenizer = withComments(
+  SQL_COMMENTS_AND_TOKENS,
+  '--',
+  unquotedCaseInsensitiveFactory,
+);
 
 const SQL_IGNORING_COMMENTS: Tokenizer = {
   tokenize(text: string): Token[] {
@@ -149,8 +226,10 @@ const SQL_IGNORING_COMMENTS: Tokenizer = {
   },
 };
 
-const CSHARP: Tokenizer = ofRegex(
-  /\$*"""[\s\S]*?"""|(?:\$@|@\$)"(?:""|[^"])*"|@"(?:""|[^"])*"|\$"(?:\\[\s\S]|[^"\\])*"|"(?:\\[\s\S]|[^"\\])*"(?:u8|U8)?|'(?:\\[\s\S]|[^'\\])*'|@[a-zA-Z_][a-zA-Z0-9_]*|[0-9][0-9_]*\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDmM]?|[a-zA-Z0-9_]+|>>>=|<<=|>>=|\?\?=|=>|->|::|\.\.|\?\.|\?\?|==|!=|<=|>=|&&|\|\||\+\+|--|<<|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|[^a-zA-Z0-9_\s]/g,
+const CSHARP: Tokenizer = withComments(
+  /\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|\$*"""[\s\S]*?"""|(?:\$@|@\$)"(?:""|[^"])*"|@"(?:""|[^"])*"|\$"(?:\\[^\r\n]|[^"\\\r\n])*"|"(?:\\[^\r\n]|[^"\\\r\n])*"(?:u8|U8)?|'(?:\\[^\r\n]|[^'\\\r\n])*'|@[a-zA-Z_][a-zA-Z0-9_]*|[0-9][0-9_]*\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[fFdDmM]?|[a-zA-Z0-9_]+|>>>=|<<=|>>=|\?\?=|=>|->|::|\.\.|\?\.|\?\?|==|!=|<=|>=|&&|\|\||\+\+|--|<<|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|[^a-zA-Z0-9_\s]/g,
+  '//',
+  simpleTokenFactory,
 );
 
 /**
