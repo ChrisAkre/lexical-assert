@@ -148,4 +148,56 @@ public class LexicalAssertTest {
         assertThrows(AssertionFailedError.class,
                 () -> LexicalAssert.assertStructuralEquals(Tokenizer.SQL_IGNORING_COMMENTS, "SELECT * FROM t WHERE a <= b", "SELECT * FROM t WHERE a < = b"));
     }
+
+    @Test
+    public void testCommentsWithApostrophesAndQuotes() {
+        String expected = "// new defect just dropp'd\n" +
+                          "int a = 1 + 2;\n" +
+                          "// it's still tokenizing code between comments\n" +
+                          "char c = 'x';";
+        String actualFormatted = "//   new   defect   just   dropp'd\n" +
+                                 "int a=1+2;\n" +
+                                 "// it's still tokenizing code between comments\n" +
+                                 "char c='x';";
+        LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, expected, actualFormatted);
+        LexicalAssert.assertStructuralEquals(Tokenizer.CSHARP, expected, actualFormatted);
+
+        // Changing code between two apostrophe-containing comments must fail
+        String actualCodeMismatch = "// new defect just dropp'd\n" +
+                                    "int a = 1 + 3;\n" +
+                                    "// it's still tokenizing code between comments\n" +
+                                    "char c = 'x';";
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, expected, actualCodeMismatch));
+
+        // Changing comment text must also still fail
+        String actualCommentMismatch = "// old defect just dropp'd\n" +
+                                       "int a = 1 + 2;\n" +
+                                       "// it's still tokenizing code between comments\n" +
+                                       "char c = 'x';";
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, expected, actualCommentMismatch));
+    }
+
+    @Test
+    public void testEscapedQuotesAndJavaTextBlocks() {
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.JAVA_CODE,
+                "String s = \"hello \\\"world\\\" // not a comment\";",
+                "String s=\"hello \\\"world\\\" // not a comment\";");
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(
+                        Tokenizer.JAVA_CODE,
+                        "String s = \"hello \\\"world\\\"\";",
+                        "String s = \"hello \\\"there\\\"\";"));
+
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.JSON,
+                "{ \"msg\": \"say \\\"hi\\\"\" }",
+                "{\"msg\":\"say \\\"hi\\\"\"}");
+
+        String expectedTextBlock = "String q = \"\"\"\n    // don't tokenize inside text block\n    \"\"\";";
+        String actualTextBlock = "String q=\"\"\"\n    // don't tokenize inside text block\n    \"\"\";";
+        LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, expectedTextBlock, actualTextBlock);
+    }
 }
