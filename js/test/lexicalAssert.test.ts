@@ -279,4 +279,97 @@ describe('LexicalAssert', () => {
       ),
     ).toThrow(StructuralAssertionError);
   });
+
+  it('handles apostrophes and quotes inside comments without swallowing subsequent code', () => {
+    const expected = [
+      "// new defect just dropp'd",
+      'int a = 1 + 2;',
+      "// it's still tokenizing code between comments",
+      "char c = 'x';",
+    ].join('\n');
+
+    const actualFormatted = [
+      "//   new   defect   just   dropp'd",
+      'int a=1+2;',
+      "// it's still tokenizing code between comments",
+      "char c='x';",
+    ].join('\n');
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        expected,
+        actualFormatted,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.CSHARP,
+        expected,
+        actualFormatted,
+      ),
+    ).not.toThrow();
+
+    const actualCodeMismatch = [
+      "// new defect just dropp'd",
+      'int a = 1 + 3;',
+      "// it's still tokenizing code between comments",
+      "char c = 'x';",
+    ].join('\n');
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        expected,
+        actualCodeMismatch,
+      ),
+    ).toThrow(StructuralAssertionError);
+
+    const actualCommentMismatch = [
+      "// old defect just dropp'd",
+      'int a = 1 + 2;',
+      "// it's still tokenizing code between comments",
+      "char c = 'x';",
+    ].join('\n');
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        expected,
+        actualCommentMismatch,
+      ),
+    ).toThrow(StructuralAssertionError);
+  });
+
+  it('handles escaped quotes, comment markers inside strings, and Java text blocks', () => {
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        'String s = "hello \\"world\\" // not a comment";',
+        'String s="hello \\"world\\" // not a comment";',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        'String s = "hello \\"world\\"";',
+        'String s = "hello \\"there\\"";',
+      ),
+    ).toThrow(StructuralAssertionError);
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JSON,
+        '{ "msg": "say \\"hi\\"" }',
+        '{"msg":"say \\"hi\\""}',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.JAVA_CODE,
+        'String q = """\n    // don\'t tokenize inside text block\n    """;',
+        'String q="""\n    // don\'t tokenize inside text block\n    """;',
+      ),
+    ).not.toThrow();
+  });
 });
