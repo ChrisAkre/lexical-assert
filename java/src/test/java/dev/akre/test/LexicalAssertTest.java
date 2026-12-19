@@ -200,4 +200,46 @@ public class LexicalAssertTest {
         String actualTextBlock = "String q=\"\"\"\n    // don't tokenize inside text block\n    \"\"\";";
         LexicalAssert.assertStructuralEquals(Tokenizer.JAVA_CODE, expectedTextBlock, actualTextBlock);
     }
+
+    @Test
+    public void testTypeScriptTokenizer() {
+        // Nested generics, optional chaining, ternary leading-dot float, and maximal munch
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.TYPESCRIPT,
+                "type Box<T> = Promise<Record<string, Array<T>>>;",
+                "type Box<T>=Promise<Record<string,Array<T> > >;");
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.TYPESCRIPT,
+                "const w = flag ? .5 : a++ + b;",
+                "const w=flag?.5:a+++b;");
+
+        // Nested template literals ignore whitespace inside ${...} while preserving static template text
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.TYPESCRIPT,
+                "const msg = `Hello, ${user.name ?? `guest_${id}`}!`;",
+                "const msg=`Hello, ${ user.name ?? `guest_${ id }` }!`;");
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(
+                        Tokenizer.TYPESCRIPT,
+                        "const msg = `Hello, ${name}!`;",
+                        "const msg = `Hello,   ${name}!`;"));
+
+        // RegExp literals containing quotes/apostrophes vs division after non-null assertion
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.TYPESCRIPT,
+                "const ok = !/don't|[\"']/gi.test(s); const r = total! / 2; const tag = '<a/>';",
+                "const ok=!/don't|[\"']/gi.test(s);const r=total!/2;const tag='<a/>';");
+
+        // Private identifiers, numeric literals, strict equality, and increment regrouping mismatches
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.TYPESCRIPT, "this.#count", "this.# count"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.TYPESCRIPT, "1_000.5", "1_000 . 5"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.TYPESCRIPT, "a === b", "a == = b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.TYPESCRIPT, "user?.name", "user ? . name"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.TYPESCRIPT, "a++ + b", "a + ++b"));
+    }
 }

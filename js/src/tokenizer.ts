@@ -232,6 +232,417 @@ const CSHARP: Tokenizer = withComments(
   simpleTokenFactory,
 );
 
+const TS_REGEX_PRECEDING_KEYWORDS = new Set([
+  'return',
+  'throw',
+  'case',
+  'typeof',
+  'void',
+  'delete',
+  'await',
+  'yield',
+  'in',
+  'of',
+  'instanceof',
+  'new',
+  'else',
+  'do',
+]);
+
+// Omit >-prefixed operators (>>, >>>, >=, >>=, >>>=) like ts.Scanner so generic
+// declarations such as `type Box<T>=...` and `type Foo<T=Array<U>>=...` match spaced forms.
+const TS_MULTI_CHAR_OPS = [
+  '===',
+  '!==',
+  '...',
+  '<<=',
+  '**=',
+  '&&=',
+  '||=',
+  '??=',
+  '=>',
+  '==',
+  '!=',
+  '<=',
+  '&&',
+  '||',
+  '??',
+  '++',
+  '--',
+  '**',
+  '<<',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '&=',
+  '|=',
+  '^=',
+] as const;
+
+const TS_NUMBER_PATTERN =
+  /0[xX][0-9a-fA-F][0-9a-fA-F_]*n?|0[bB][01][01_]*n?|0[oO][0-7][0-7_]*n?|[0-9][0-9_]*\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?|\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?|[0-9][0-9_]*(?:[eE][+-]?[0-9_]+|n)?/y;
+
+function isTsWhitespace(ch: string): boolean {
+  return (
+    ch === ' ' ||
+    ch === '\t' ||
+    ch === '\n' ||
+    ch === '\r' ||
+    ch === '\u000B' ||
+    ch === '\f'
+  );
+}
+
+function isAsciiDigit(ch: string): boolean {
+  return ch >= '0' && ch <= '9';
+}
+
+function isAsciiLetter(ch: string): boolean {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+function isTsIdentStart(ch: string): boolean {
+  return isAsciiLetter(ch) || ch === '_' || ch === '$';
+}
+
+function isTsIdentPart(ch: string): boolean {
+  return isTsIdentStart(ch) || isAsciiDigit(ch);
+}
+
+function scanQuotedString(text: string, start: number, quote: string): number {
+  const len = text.length;
+  let pos = start + 1;
+  while (pos < len) {
+    const ch = text[pos]!;
+    if (ch === '\\') {
+      if (pos + 1 < len) {
+        if (text[pos + 1] === '\r' && pos + 2 < len && text[pos + 2] === '\n') {
+          pos += 3;
+        } else {
+          pos += 2;
+        }
+      } else {
+        pos++;
+      }
+    } else if (ch === quote) {
+      return pos + 1;
+    } else if (ch === '\r' || ch === '\n') {
+      return pos;
+    } else {
+      pos++;
+    }
+  }
+  return pos;
+}
+
+function scanTemplateChunk(
+  text: string,
+  start: number,
+): { end: number; hasSubstitution: boolean } {
+  const len = text.length;
+  let pos = start + 1;
+  while (pos < len) {
+    const ch = text[pos]!;
+    if (ch === '\\') {
+      pos += pos + 1 < len ? 2 : 1;
+    } else if (ch === '`') {
+      return { end: pos + 1, hasSubstitution: false };
+    } else if (ch === '$' && pos + 1 < len && text[pos + 1] === '{') {
+      return { end: pos + 2, hasSubstitution: true };
+    } else {
+      pos++;
+    }
+  }
+  return { end: len, hasSubstitution: false };
+}
+
+function tryScanRegexLiteral(text: string, start: number): number {
+  const len = text.length;
+  let pos = start + 1;
+  let inCharClass = false;
+  while (pos < len) {
+    const ch = text[pos]!;
+    if (ch === '\r' || ch === '\n') {
+      return -1;
+    }
+    if (ch === '\\') {
+      if (pos + 1 >= len) {
+        return -1;
+      }
+      const next = text[pos + 1]!;
+      if (next === '\r' || next === '\n') {
+        return -1;
+      }
+      pos += 2;
+      continue;
+    }
+    if (ch === '[') {
+      inCharClass = true;
+      pos++;
+      continue;
+    }
+    if (ch === ']' && inCharClass) {
+      inCharClass = false;
+      pos++;
+      continue;
+    }
+    if (ch === '/' && !inCharClass) {
+      pos++;
+      while (pos < len && isAsciiLetter(text[pos]!)) {
+        pos++;
+      }
+      return pos;
+    }
+    pos++;
+  }
+  return -1;
+}
+
+const TYPESCRIPT: Tokenizer = {
+  tokenize(text: string): Token[] {
+    const tokens: Token[] = [];
+    const templateBraceDepths: number[] = [];
+    const len = text.length;
+    let i = 0;
+    let canStartRegex = true;
+    let prevIsOperand = false;
+
+    while (i < len) {
+      const c = text[i]!;
+
+      if (isTsWhitespace(c)) {
+        i++;
+        continue;
+      }
+
+      // 1. Single-line comment
+      if (c === '/' && i + 1 < len && text[i + 1] === '/') {
+        let end = i + 2;
+        while (end < len && text[end] !== '\r' && text[end] !== '\n') {
+          end++;
+        }
+        tokens.push(new SimpleToken('//', i, i + 2));
+        appendCommentBodyTokens(
+          tokens,
+          text.slice(i + 2, end),
+          i + 2,
+          simpleTokenFactory,
+        );
+        i = end;
+        continue;
+      }
+
+      // 2. Multi-line comment
+      if (c === '/' && i + 1 < len && text[i + 1] === '*') {
+        const closeIdx = text.indexOf('*/', i + 2);
+        tokens.push(new SimpleToken('/*', i, i + 2));
+        if (closeIdx !== -1) {
+          const end = closeIdx + 2;
+          appendCommentBodyTokens(
+            tokens,
+            text.slice(i + 2, closeIdx),
+            i + 2,
+            simpleTokenFactory,
+          );
+          tokens.push(new SimpleToken('*/', closeIdx, end));
+          i = end;
+        } else {
+          appendCommentBodyTokens(
+            tokens,
+            text.slice(i + 2),
+            i + 2,
+            simpleTokenFactory,
+          );
+          i = len;
+        }
+        continue;
+      }
+
+      // 3. Template literal start
+      if (c === '`') {
+        const chunk = scanTemplateChunk(text, i);
+        tokens.push(new SimpleToken(text.slice(i, chunk.end), i, chunk.end));
+        if (chunk.hasSubstitution) {
+          templateBraceDepths.push(0);
+          canStartRegex = true;
+          prevIsOperand = false;
+        } else {
+          canStartRegex = false;
+          prevIsOperand = true;
+        }
+        i = chunk.end;
+        continue;
+      }
+
+      // 4. Braces (tracking template interpolation depth)
+      if (c === '{') {
+        if (templateBraceDepths.length > 0) {
+          templateBraceDepths[templateBraceDepths.length - 1]!++;
+        }
+        tokens.push(new SimpleToken('{', i, i + 1));
+        canStartRegex = true;
+        prevIsOperand = false;
+        i++;
+        continue;
+      }
+
+      if (c === '}') {
+        if (
+          templateBraceDepths.length > 0 &&
+          templateBraceDepths[templateBraceDepths.length - 1] === 0
+        ) {
+          const chunk = scanTemplateChunk(text, i);
+          tokens.push(new SimpleToken(text.slice(i, chunk.end), i, chunk.end));
+          if (chunk.hasSubstitution) {
+            canStartRegex = true;
+            prevIsOperand = false;
+          } else {
+            templateBraceDepths.pop();
+            canStartRegex = false;
+            prevIsOperand = true;
+          }
+          i = chunk.end;
+          continue;
+        }
+        if (templateBraceDepths.length > 0) {
+          templateBraceDepths[templateBraceDepths.length - 1]!--;
+        }
+        tokens.push(new SimpleToken('}', i, i + 1));
+        canStartRegex = false;
+        prevIsOperand = false;
+        i++;
+        continue;
+      }
+
+      // 5. Double-quoted and single-quoted string literals
+      if (c === '"' || c === "'") {
+        const end = scanQuotedString(text, i, c);
+        tokens.push(new SimpleToken(text.slice(i, end), i, end));
+        canStartRegex = false;
+        prevIsOperand = true;
+        i = end;
+        continue;
+      }
+
+      // 6. RegExp literal (when allowed by lexical context)
+      if (c === '/' && canStartRegex) {
+        const regexEnd = tryScanRegexLiteral(text, i);
+        if (regexEnd !== -1) {
+          tokens.push(new SimpleToken(text.slice(i, regexEnd), i, regexEnd));
+          canStartRegex = false;
+          prevIsOperand = true;
+          i = regexEnd;
+          continue;
+        }
+      }
+
+      // 7. Numeric literals (including leading-dot decimals, hex/bin/oct, separators, BigInt)
+      if (
+        isAsciiDigit(c) ||
+        (c === '.' && i + 1 < len && isAsciiDigit(text[i + 1]!))
+      ) {
+        const numRe = new RegExp(
+          TS_NUMBER_PATTERN.source,
+          TS_NUMBER_PATTERN.flags,
+        );
+        numRe.lastIndex = i;
+        const numMatch = numRe.exec(text);
+        if (numMatch) {
+          const raw = numMatch[0];
+          const end = i + raw.length;
+          tokens.push(new SimpleToken(raw, i, end));
+          canStartRegex = false;
+          prevIsOperand = true;
+          i = end;
+          continue;
+        }
+      }
+
+      // 8. Private identifiers (#field)
+      if (c === '#' && i + 1 < len && isTsIdentStart(text[i + 1]!)) {
+        let end = i + 2;
+        while (end < len && isTsIdentPart(text[end]!)) {
+          end++;
+        }
+        tokens.push(new SimpleToken(text.slice(i, end), i, end));
+        canStartRegex = false;
+        prevIsOperand = true;
+        i = end;
+        continue;
+      }
+
+      // 9. Identifiers and keywords
+      if (isTsIdentStart(c)) {
+        let end = i + 1;
+        while (end < len && isTsIdentPart(text[end]!)) {
+          end++;
+        }
+        const ident = text.slice(i, end);
+        tokens.push(new SimpleToken(ident, i, end));
+        const kwPrecedesRegex = TS_REGEX_PRECEDING_KEYWORDS.has(ident);
+        canStartRegex = kwPrecedesRegex;
+        prevIsOperand = !kwPrecedesRegex;
+        i = end;
+        continue;
+      }
+
+      // 10. Optional chaining ?.[lookahead != DecimalDigit]
+      if (
+        c === '?' &&
+        i + 1 < len &&
+        text[i + 1] === '.' &&
+        (i + 2 >= len || !isAsciiDigit(text[i + 2]!))
+      ) {
+        tokens.push(new SimpleToken('?.', i, i + 2));
+        canStartRegex = false;
+        prevIsOperand = false;
+        i += 2;
+        continue;
+      }
+
+      // 11. Multi-character operators (excluding >> and >>> for nested generics)
+      let matchedOp: string | null = null;
+      for (const op of TS_MULTI_CHAR_OPS) {
+        if (text.startsWith(op, i)) {
+          matchedOp = op;
+          break;
+        }
+      }
+
+      const sym = matchedOp ?? c;
+      const end = i + sym.length;
+      tokens.push(new SimpleToken(sym, i, end));
+
+      if (sym === ')' || sym === ']' || sym === '++' || sym === '--') {
+        canStartRegex = false;
+        prevIsOperand = true;
+      } else if (sym === '!') {
+        if (prevIsOperand) {
+          // Postfix non-null assertion (e.g. value! / 2)
+          canStartRegex = false;
+          prevIsOperand = true;
+        } else {
+          // Prefix logical NOT (e.g. !/re/.test(s))
+          canStartRegex = true;
+          prevIsOperand = false;
+        }
+      } else if (sym === '<' || sym === '>') {
+        canStartRegex = false;
+        prevIsOperand = false;
+      } else {
+        canStartRegex = true;
+        prevIsOperand = false;
+      }
+
+      i = end;
+    }
+
+    return tokens;
+  },
+};
+
 /**
  * Built-in tokenizers and factories for custom regex-based tokenizers.
  */
@@ -243,4 +654,5 @@ export const Tokenizer = {
   SQL,
   SQL_IGNORING_COMMENTS,
   CSHARP,
+  TYPESCRIPT,
 } as const;
