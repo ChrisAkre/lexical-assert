@@ -372,4 +372,62 @@ describe('LexicalAssert', () => {
       ),
     ).not.toThrow();
   });
+
+  it('supports TypeScript generics, template literals, RegExp literals, private fields, and operators', () => {
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.TYPESCRIPT,
+        'type Box<T> = Promise<Record<string, Array<T>>>;',
+        'type Box<T>=Promise<Record<string,Array<T> > >;',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.TYPESCRIPT,
+        'const w = flag ? .5 : a++ + b;',
+        'const w=flag?.5:a+++b;',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.TYPESCRIPT,
+        'const msg = `Hello, ${user.name ?? `guest_${id}`}!`;',
+        'const msg=`Hello, ${ user.name ?? `guest_${ id }` }!`;',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.TYPESCRIPT,
+        'const msg = `Hello, ${name}!`;',
+        'const msg = `Hello,   ${name}!`;',
+      ),
+    ).toThrow(StructuralAssertionError);
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.TYPESCRIPT,
+        'const ok = !/don\'t|["\']/gi.test(s); const r = total! / 2; const tag = \'<a/>\';',
+        'const ok=!/don\'t|["\']/gi.test(s);const r=total!/2;const tag=\'<a/>\';',
+      ),
+    ).not.toThrow();
+
+    for (const [expected, actual] of [
+      ['this.#count', 'this.# count'],
+      ['1_000.5', '1_000 . 5'],
+      ['a === b', 'a == = b'],
+      ['user?.name', 'user ? . name'],
+      ['a++ + b', 'a + ++b'],
+    ] as const) {
+      expect(() =>
+        LexicalAssert.assertStructuralEquals(
+          Tokenizer.TYPESCRIPT,
+          expected,
+          actual,
+        ),
+      ).toThrow(StructuralAssertionError);
+    }
+  });
 });
