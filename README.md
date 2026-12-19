@@ -20,7 +20,7 @@ Add the dependency to your `pom.xml` (usually in the `test` scope):
 <dependency>
     <groupId>dev.akre.test</groupId>
     <artifactId>lexical-assert</artifactId>
-    <version>0.1.3</version>
+    <version>0.1.4</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -131,6 +131,7 @@ The library comes with several pre-configured tokenizers out of the box:
 *   **`Tokenizer.SQL`**: Tailored for ANSI SQL. Handles `'...'` strings (with `''` escapes), `""` quoted identifiers, and standard symbols. Unquoted identifiers are compared case-insensitively.
 *   **`Tokenizer.SQL_IGNORING_COMMENTS`**: Same as `Tokenizer.SQL`, while ignoring `-- ...` and `/* ... */` SQL comments.
 *   **`Tokenizer.CSHARP`**: Tailored for C# source code. Handles regular, verbatim (`@"..."`), interpolated (`$"..."`, `$@"..."`), UTF-8 (`"..."u8`), and raw (`"""..."""`) string literals, verbatim identifiers (`@class`), numeric literals with `_` separators and suffixes (`1_000.50m`), and standard symbols.
+*   **`Tokenizer.TYPESCRIPT`**: Tailored for TypeScript and JavaScript source code. Handles single- and double-quoted strings, nested interpolated template literals (`` `...${expr}...` ``), context-sensitive RegExp literals (`/pattern/flags`), comments, private identifiers (`#field`), numeric literals (`1_000.5`, `.5`, `0xffn`), and multi-character TS/JS operators (`===`, `=>`, `?.`, `??=`, `...`, etc.).
 
 ### Custom Tokenizers
 

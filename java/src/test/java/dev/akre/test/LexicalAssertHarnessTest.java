@@ -80,7 +80,7 @@ public class LexicalAssertHarnessTest {
 
     @TestFactory
     public Stream<DynamicNode> lexicalAssertTests() throws IOException {
-        return Stream.of("java", "json", "sql", "sql_with_comments", "csharp")
+        return Stream.of("java", "json", "sql", "sql_with_comments", "csharp", "typescript")
                 .map(RESOURCES::resolve)
                 .filter(Files::exists)
                 .flatMap(this::processLanguageDir);
@@ -169,6 +169,7 @@ public class LexicalAssertHarnessTest {
             case "sql": return Tokenizer.SQL;
             case "sql_with_comments": return Tokenizer.SQL_IGNORING_COMMENTS;
             case "csharp": return Tokenizer.CSHARP;
+            case "typescript": return Tokenizer.TYPESCRIPT;
             default: throw new IllegalArgumentException("Unknown language: " + lang);
         }
     }
