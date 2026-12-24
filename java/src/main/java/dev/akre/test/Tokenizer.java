@@ -240,6 +240,11 @@ public interface Tokenizer {
      * A tokenizer for TypeScript and JavaScript source code.
      */
     Tokenizer TYPESCRIPT = TokenizerSupport.typescript();
+
+    /**
+     * A tokenizer for Python source code that tracks logical indentation and line breaks.
+     */
+    Tokenizer PYTHON = TokenizerSupport.python();
 }
 
 final class TokenizerSupport {
@@ -636,5 +641,337 @@ final class TokenizerSupport {
             pos++;
         }
         return -1;
+    }
+
+    private static final String[] PY_MULTI_CHAR_OPS = new String[] {
+            "...", "**=", "//=", "<<=", ">>=",
+            "->", ":=", "**", "//", "<<", ">>",
+            "==", "!=", "<=", ">=",
+            "+=", "-=", "*=", "/=", "%=", "@=", "&=", "|=", "^="
+    };
+
+    private static final Pattern PY_NUMBER_PATTERN = Pattern.compile(
+            "0[xX][0-9a-fA-F][0-9a-fA-F_]*" +
+            "|0[bB][01][01_]*" +
+            "|0[oO][0-7][0-7_]*" +
+            "|[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[jJ]?" +
+            "|\\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[jJ]?" +
+            "|[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[jJ]?"
+    );
+
+    static final class PythonIndentToken extends Tokenizer.Token {
+        private final int level;
+        private final boolean invalid;
+
+        PythonIndentToken(String text, int level, boolean invalid, int startOffset, int endOffset) {
+            super(text, startOffset, endOffset);
+            this.level = level;
+            this.invalid = invalid;
+        }
+
+        @Override
+        public int compareTo(Tokenizer.Token other) {
+            if (!(other instanceof PythonIndentToken)) {
+                return 1;
+            }
+            PythonIndentToken o = (PythonIndentToken) other;
+            if (this.invalid || o.invalid) {
+                if (this.invalid && o.invalid) {
+                    return this.text().compareTo(o.text());
+                }
+                return this.invalid ? 1 : -1;
+            }
+            return Integer.compare(this.level, o.level);
+        }
+
+        @Override
+        public int hashCode() {
+            return invalid ? text().hashCode() : Integer.hashCode(level);
+        }
+    }
+
+    static final class PythonNewlineToken extends Tokenizer.Token {
+        PythonNewlineToken(String text, int startOffset, int endOffset) {
+            super(text, startOffset, endOffset);
+        }
+
+        @Override
+        public int compareTo(Tokenizer.Token other) {
+            return other instanceof PythonNewlineToken ? 0 : -1;
+        }
+
+        @Override
+        public int hashCode() {
+            return "\n".hashCode();
+        }
+    }
+
+    static Tokenizer python() {
+        return text -> {
+            List<Tokenizer.Token> tokens = new ArrayList<>();
+            List<Integer> indentStack = new ArrayList<>();
+            indentStack.add(0);
+            int bracketDepth = 0;
+            boolean atLineStart = true;
+            boolean hasCodeOnLine = false;
+            int len = text.length();
+            int i = 0;
+            Matcher numMatcher = PY_NUMBER_PATTERN.matcher(text);
+
+            while (i < len) {
+                // 1. Handle logical line start indentation when outside brackets
+                if (atLineStart && bracketDepth == 0) {
+                    int lineStart = i;
+                    int pos = i;
+                    int col = 0;
+                    while (pos < len) {
+                        char ws = text.charAt(pos);
+                        if (ws == ' ') {
+                            col++;
+                            pos++;
+                        } else if (ws == '\t') {
+                            col = ((col / 8) + 1) * 8;
+                            pos++;
+                        } else if (ws == '\f') {
+                            pos++;
+                        } else {
+                            break;
+                        }
+                    }
+
+                    if (pos == len) {
+                        i = pos;
+                        break;
+                    }
+
+                    char first = text.charAt(pos);
+                    if (first == '\r' || first == '\n') {
+                        // Blank line: ignore without mutating indent stack or emitting tokens
+                        i = skipLineBreak(text, pos);
+                        continue;
+                    }
+
+                    if (first == '#') {
+                        // Comment-only line: sub-tokenize without mutating indent stack
+                        int end = pos + 1;
+                        while (end < len && text.charAt(end) != '\r' && text.charAt(end) != '\n') {
+                            end++;
+                        }
+                        tokens.add(new Tokenizer.SimpleToken("#", pos, pos + 1));
+                        appendCommentBodyTokens(tokens, text.substring(pos + 1, end), pos + 1, Tokenizer.SimpleToken::new);
+                        i = end < len ? skipLineBreak(text, end) : end;
+                        continue;
+                    }
+
+                    int top = indentStack.get(indentStack.size() - 1);
+                    int level;
+                    boolean invalid = false;
+                    if (col > top) {
+                        indentStack.add(col);
+                        level = indentStack.size() - 1;
+                    } else if (col == top) {
+                        level = indentStack.size() - 1;
+                    } else {
+                        while (indentStack.size() > 1 && indentStack.get(indentStack.size() - 1) > col) {
+                            indentStack.remove(indentStack.size() - 1);
+                        }
+                        if (indentStack.get(indentStack.size() - 1) == col) {
+                            level = indentStack.size() - 1;
+                        } else {
+                            level = -1;
+                            invalid = true;
+                        }
+                    }
+
+                    tokens.add(new PythonIndentToken(text.substring(lineStart, pos), level, invalid, lineStart, pos));
+                    i = pos;
+                    atLineStart = false;
+                    hasCodeOnLine = false;
+                    continue;
+                }
+
+                char c = text.charAt(i);
+
+                // 2. Explicit line continuation
+                if (c == '\\' && i + 1 < len && (text.charAt(i + 1) == '\n' || text.charAt(i + 1) == '\r')) {
+                    i = skipLineBreak(text, i + 1);
+                    continue;
+                }
+
+                // 3. Horizontal whitespace
+                if (c == ' ' || c == '\t' || c == '\f' || c == '\u000B') {
+                    i++;
+                    continue;
+                }
+
+                // 4. Line breaks
+                if (c == '\r' || c == '\n') {
+                    int nlStart = i;
+                    int nlEnd = skipLineBreak(text, i);
+                    if (bracketDepth == 0) {
+                        if (hasCodeOnLine) {
+                            tokens.add(new PythonNewlineToken(text.substring(nlStart, nlEnd), nlStart, nlEnd));
+                        }
+                        atLineStart = true;
+                        hasCodeOnLine = false;
+                    } else {
+                        atLineStart = false;
+                    }
+                    i = nlEnd;
+                    continue;
+                }
+
+                // 5. Inline comment
+                if (c == '#') {
+                    int end = i + 1;
+                    while (end < len && text.charAt(end) != '\r' && text.charAt(end) != '\n') {
+                        end++;
+                    }
+                    tokens.add(new Tokenizer.SimpleToken("#", i, i + 1));
+                    appendCommentBodyTokens(tokens, text.substring(i + 1, end), i + 1, Tokenizer.SimpleToken::new);
+                    i = end;
+                    continue;
+                }
+
+                // 6. String literals (with optional r/u/b/f/rb/br/rf/fr prefix)
+                int pyQuotePos = findPythonStringQuotePos(text, i);
+                if (pyQuotePos != -1) {
+                    int end = scanPythonString(text, pyQuotePos);
+                    tokens.add(new Tokenizer.SimpleToken(text.substring(i, end), i, end));
+                    hasCodeOnLine = true;
+                    i = end;
+                    continue;
+                }
+
+                // 7. Numeric literals
+                if (isAsciiDigit(c) || (c == '.' && i + 1 < len && isAsciiDigit(text.charAt(i + 1)))) {
+                    numMatcher.region(i, len);
+                    if (numMatcher.lookingAt()) {
+                        int end = numMatcher.end();
+                        tokens.add(new Tokenizer.SimpleToken(text.substring(i, end), i, end));
+                        hasCodeOnLine = true;
+                        i = end;
+                        continue;
+                    }
+                }
+
+                // 8. Identifiers and keywords
+                if (isPyIdentStart(c)) {
+                    int end = i + 1;
+                    while (end < len && isPyIdentPart(text.charAt(end))) {
+                        end++;
+                    }
+                    tokens.add(new Tokenizer.SimpleToken(text.substring(i, end), i, end));
+                    hasCodeOnLine = true;
+                    i = end;
+                    continue;
+                }
+
+                // 9. Multi-character operators and single-character symbols
+                String matchedOp = null;
+                for (String op : PY_MULTI_CHAR_OPS) {
+                    if (text.startsWith(op, i)) {
+                        matchedOp = op;
+                        break;
+                    }
+                }
+
+                if (matchedOp != null) {
+                    int end = i + matchedOp.length();
+                    tokens.add(new Tokenizer.SimpleToken(matchedOp, i, end));
+                    hasCodeOnLine = true;
+                    i = end;
+                    continue;
+                }
+
+                tokens.add(new Tokenizer.SimpleToken(String.valueOf(c), i, i + 1));
+                if (c == '(' || c == '[' || c == '{') {
+                    bracketDepth++;
+                } else if (c == ')' || c == ']' || c == '}') {
+                    bracketDepth = Math.max(0, bracketDepth - 1);
+                }
+                hasCodeOnLine = true;
+                i++;
+            }
+
+            while (!tokens.isEmpty() && tokens.get(tokens.size() - 1) instanceof PythonNewlineToken) {
+                tokens.remove(tokens.size() - 1);
+            }
+
+            return tokens;
+        };
+    }
+
+    private static int skipLineBreak(String text, int pos) {
+        if (pos < text.length() && text.charAt(pos) == '\r') {
+            return (pos + 1 < text.length() && text.charAt(pos + 1) == '\n') ? pos + 2 : pos + 1;
+        }
+        return (pos < text.length() && text.charAt(pos) == '\n') ? pos + 1 : pos;
+    }
+
+    private static boolean isPyIdentStart(char ch) {
+        return isAsciiLetter(ch) || ch == '_';
+    }
+
+    private static boolean isPyIdentPart(char ch) {
+        return isPyIdentStart(ch) || isAsciiDigit(ch);
+    }
+
+    private static boolean isPySinglePrefix(char ch) {
+        char lower = Character.toLowerCase(ch);
+        return lower == 'r' || lower == 'u' || lower == 'b' || lower == 'f';
+    }
+
+    private static boolean isPyDoublePrefix(char c1, char c2) {
+        char a = Character.toLowerCase(c1);
+        char b = Character.toLowerCase(c2);
+        return (a == 'r' && (b == 'b' || b == 'f'))
+                || ((a == 'b' || a == 'f') && b == 'r');
+    }
+
+    private static int findPythonStringQuotePos(String text, int i) {
+        int len = text.length();
+        char c = text.charAt(i);
+        if (c == '\'' || c == '"') {
+            return i;
+        }
+        if (i + 1 < len && isPySinglePrefix(c)) {
+            char next = text.charAt(i + 1);
+            if (next == '\'' || next == '"') {
+                return i + 1;
+            }
+            if (i + 2 < len && isPyDoublePrefix(c, next)) {
+                char third = text.charAt(i + 2);
+                if (third == '\'' || third == '"') {
+                    return i + 2;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int scanPythonString(String text, int quotePos) {
+        int len = text.length();
+        char quote = text.charAt(quotePos);
+        if (quotePos + 2 < len && text.charAt(quotePos + 1) == quote && text.charAt(quotePos + 2) == quote) {
+            int pos = quotePos + 3;
+            while (pos < len) {
+                char ch = text.charAt(pos);
+                if (ch == '\\') {
+                    if (pos + 1 < len && text.charAt(pos + 1) == '\r' && pos + 2 < len && text.charAt(pos + 2) == '\n') {
+                        pos += 3;
+                    } else {
+                        pos += (pos + 1 < len) ? 2 : 1;
+                    }
+                } else if (ch == quote && pos + 2 < len
+                        && text.charAt(pos + 1) == quote && text.charAt(pos + 2) == quote) {
+                    return pos + 3;
+                } else {
+                    pos++;
+                }
+            }
+            return len;
+        }
+        return scanQuotedString(text, quotePos, quote);
     }
 }
