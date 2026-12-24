@@ -430,4 +430,119 @@ describe('LexicalAssert', () => {
       ).toThrow(StructuralAssertionError);
     }
   });
+
+  it('tracks Python logical indentation, continuations, comments, triple-quoted strings, and operators', () => {
+    // 2-space vs 4-space indentation and tabs vs spaces normalize to the same logical levels
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        'if cond:\n    do_a()\n    do_b()\n',
+        'if cond:\n  do_a()\n  do_b()',
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        'if cond:\n    do_a()\n    do_b()',
+        'if cond:\n\tdo_a()\n\tdo_b()\n',
+      ),
+    ).not.toThrow();
+
+    // Wrong dedent fails and reformats cleanly
+    const indentedExpected = 'if cond:\n    do_a()\n    do_b()';
+    const dedentedActual = 'if cond:\n    do_a()\ndo_b()';
+    let dedentErr: unknown;
+    try {
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        indentedExpected,
+        dedentedActual,
+      );
+    } catch (err) {
+      dedentErr = err;
+    }
+    expect(dedentErr).toBeInstanceOf(StructuralAssertionError);
+    expect((dedentErr as StructuralAssertionError).actual).toBe(dedentedActual);
+
+    // Wrong over-indent fails and reformats cleanly
+    let overIndentErr: unknown;
+    try {
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        dedentedActual,
+        indentedExpected,
+      );
+    } catch (err) {
+      overIndentErr = err;
+    }
+    expect(overIndentErr).toBeInstanceOf(StructuralAssertionError);
+    expect((overIndentErr as StructuralAssertionError).actual).toBe(
+      indentedExpected,
+    );
+
+    // Inconsistent dedent (2 spaces inside a 4-space block) fails
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        'if a:\n    if b:\n        x = 1\n    y = 2',
+        'if a:\n    if b:\n        x = 1\n  y = 2',
+      ),
+    ).toThrow(StructuralAssertionError);
+
+    // Split logical line fails, while explicit and parenthesized continuations match
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        'return x',
+        'return\nx',
+      ),
+    ).toThrow(StructuralAssertionError);
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        'return x',
+        'return \\\n    x',
+      ),
+    ).not.toThrow();
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        'total = (a + b)',
+        'total = (\n    a\n    + b\n)',
+      ),
+    ).not.toThrow();
+
+    // Comments with apostrophes, blank lines, trailing newline at EOF, and triple-quoted strings
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        '# new defect just dropp\'d\ndef f():\n    s = """a   b"""\n    return s\n',
+        '#   new   defect   just   dropp\'d\n\ndef f():\n  s = """a   b"""\n  return s',
+      ),
+    ).not.toThrow();
+    expect(() =>
+      LexicalAssert.assertStructuralEquals(
+        Tokenizer.PYTHON,
+        's = """a b"""',
+        's = """a   b"""',
+      ),
+    ).toThrow(StructuralAssertionError);
+
+    // Multi-character operators must stay atomic
+    for (const [expected, actual] of [
+      ['a := b', 'a : = b'],
+      ['a // b', 'a / / b'],
+      ['a ** b', 'a * * b'],
+      ['a >> b', 'a > > b'],
+    ] as const) {
+      expect(() =>
+        LexicalAssert.assertStructuralEquals(
+          Tokenizer.PYTHON,
+          expected,
+          actual,
+        ),
+      ).toThrow(StructuralAssertionError);
+    }
+  });
 });
