@@ -242,4 +242,63 @@ public class LexicalAssertTest {
         assertThrows(AssertionFailedError.class,
                 () -> LexicalAssert.assertStructuralEquals(Tokenizer.TYPESCRIPT, "a++ + b", "a + ++b"));
     }
+
+    @Test
+    public void testPythonTokenizer() {
+        // 2-space vs 4-space indentation and tabs vs spaces normalize to the same logical levels
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.PYTHON,
+                "if cond:\n    do_a()\n    do_b()\n",
+                "if cond:\n  do_a()\n  do_b()");
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.PYTHON,
+                "if cond:\n    do_a()\n    do_b()",
+                "if cond:\n\tdo_a()\n\tdo_b()\n");
+
+        // Wrong dedent fails and reformats cleanly
+        String indentedExpected = "if cond:\n    do_a()\n    do_b()";
+        String dedentedActual = "if cond:\n    do_a()\ndo_b()";
+        AssertionFailedError dedentErr = assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, indentedExpected, dedentedActual));
+        assertEquals(dedentedActual, dedentErr.getActual().getValue());
+
+        // Wrong over-indent fails and reformats cleanly
+        AssertionFailedError overIndentErr = assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, dedentedActual, indentedExpected));
+        assertEquals(indentedExpected, overIndentErr.getActual().getValue());
+
+        // Inconsistent dedent (2 spaces inside a 4-space block) fails
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(
+                        Tokenizer.PYTHON,
+                        "if a:\n    if b:\n        x = 1\n    y = 2",
+                        "if a:\n    if b:\n        x = 1\n  y = 2"));
+
+        // Split logical line fails, while explicit and parenthesized continuations match
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, "return x", "return\nx"));
+        LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, "return x", "return \\\n    x");
+        LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, "total = (a + b)", "total = (\n    a\n    + b\n)");
+
+        // Comments with apostrophes, blank lines, trailing newline at EOF, and triple-quoted strings
+        LexicalAssert.assertStructuralEquals(
+                Tokenizer.PYTHON,
+                "# new defect just dropp'd\ndef f():\n    s = \"\"\"a   b\"\"\"\n    return s\n",
+                "#   new   defect   just   dropp'd\n\ndef f():\n  s = \"\"\"a   b\"\"\"\n  return s");
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(
+                        Tokenizer.PYTHON,
+                        "s = \"\"\"a b\"\"\"",
+                        "s = \"\"\"a   b\"\"\""));
+
+        // Multi-character operators must stay atomic
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, "a := b", "a : = b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, "a // b", "a / / b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, "a ** b", "a * * b"));
+        assertThrows(AssertionFailedError.class,
+                () -> LexicalAssert.assertStructuralEquals(Tokenizer.PYTHON, "a >> b", "a > > b"));
+    }
 }
