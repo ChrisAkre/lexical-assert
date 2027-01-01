@@ -643,6 +643,394 @@ const TYPESCRIPT: Tokenizer = {
   },
 };
 
+const PY_MULTI_CHAR_OPS = [
+  '...',
+  '**=',
+  '//=',
+  '<<=',
+  '>>=',
+  '->',
+  ':=',
+  '**',
+  '//',
+  '<<',
+  '>>',
+  '==',
+  '!=',
+  '<=',
+  '>=',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '@=',
+  '&=',
+  '|=',
+  '^=',
+] as const;
+
+const PY_NUMBER_PATTERN =
+  /0[xX][0-9a-fA-F][0-9a-fA-F_]*|0[bB][01][01_]*|0[oO][0-7][0-7_]*|[0-9][0-9_]*\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[jJ]?|\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[jJ]?|[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?[jJ]?/y;
+
+class PythonIndentToken extends Token {
+  readonly level: number;
+  readonly invalid: boolean;
+
+  constructor(
+    text: string,
+    level: number,
+    invalid: boolean,
+    startOffset: number,
+    endOffset: number,
+  ) {
+    super(text, startOffset, endOffset);
+    this.level = level;
+    this.invalid = invalid;
+  }
+
+  compareTo(other: Token): number {
+    if (!(other instanceof PythonIndentToken)) {
+      return 1;
+    }
+    if (this.invalid || other.invalid) {
+      if (this.invalid && other.invalid) {
+        return compareCodeUnits(this.text, other.text);
+      }
+      return this.invalid ? 1 : -1;
+    }
+    return this.level - other.level;
+  }
+}
+
+class PythonNewlineToken extends Token {
+  compareTo(other: Token): number {
+    return other instanceof PythonNewlineToken ? 0 : -1;
+  }
+}
+
+function skipLineBreak(text: string, pos: number): number {
+  if (pos < text.length && text[pos] === '\r') {
+    return pos + 1 < text.length && text[pos + 1] === '\n' ? pos + 2 : pos + 1;
+  }
+  return pos < text.length && text[pos] === '\n' ? pos + 1 : pos;
+}
+
+function isPyIdentStart(ch: string): boolean {
+  return isAsciiLetter(ch) || ch === '_';
+}
+
+function isPyIdentPart(ch: string): boolean {
+  return isPyIdentStart(ch) || isAsciiDigit(ch);
+}
+
+function isPySinglePrefix(ch: string): boolean {
+  const lower = ch.toLowerCase();
+  return lower === 'r' || lower === 'u' || lower === 'b' || lower === 'f';
+}
+
+function isPyDoublePrefix(c1: string, c2: string): boolean {
+  const a = c1.toLowerCase();
+  const b = c2.toLowerCase();
+  return (a === 'r' && (b === 'b' || b === 'f')) || ((a === 'b' || a === 'f') && b === 'r');
+}
+
+function findPythonStringQuotePos(text: string, i: number): number {
+  const len = text.length;
+  const c = text[i]!;
+  if (c === "'" || c === '"') {
+    return i;
+  }
+  if (i + 1 < len && isPySinglePrefix(c)) {
+    const next = text[i + 1]!;
+    if (next === "'" || next === '"') {
+      return i + 1;
+    }
+    if (i + 2 < len && isPyDoublePrefix(c, next)) {
+      const third = text[i + 2]!;
+      if (third === "'" || third === '"') {
+        return i + 2;
+      }
+    }
+  }
+  return -1;
+}
+
+function scanPythonString(text: string, quotePos: number): number {
+  const len = text.length;
+  const quote = text[quotePos]!;
+  if (
+    quotePos + 2 < len &&
+    text[quotePos + 1] === quote &&
+    text[quotePos + 2] === quote
+  ) {
+    let pos = quotePos + 3;
+    while (pos < len) {
+      const ch = text[pos]!;
+      if (ch === '\\') {
+        if (
+          pos + 1 < len &&
+          text[pos + 1] === '\r' &&
+          pos + 2 < len &&
+          text[pos + 2] === '\n'
+        ) {
+          pos += 3;
+        } else {
+          pos += pos + 1 < len ? 2 : 1;
+        }
+      } else if (
+        ch === quote &&
+        pos + 2 < len &&
+        text[pos + 1] === quote &&
+        text[pos + 2] === quote
+      ) {
+        return pos + 3;
+      } else {
+        pos++;
+      }
+    }
+    return len;
+  }
+  return scanQuotedString(text, quotePos, quote);
+}
+
+const PYTHON: Tokenizer = {
+  tokenize(text: string): Token[] {
+    const tokens: Token[] = [];
+    const indentStack: number[] = [0];
+    let bracketDepth = 0;
+    let atLineStart = true;
+    let hasCodeOnLine = false;
+    const len = text.length;
+    let i = 0;
+
+    while (i < len) {
+      // 1. Handle logical line start indentation when outside brackets
+      if (atLineStart && bracketDepth === 0) {
+        const lineStart = i;
+        let pos = i;
+        let col = 0;
+        while (pos < len) {
+          const ws = text[pos]!;
+          if (ws === ' ') {
+            col++;
+            pos++;
+          } else if (ws === '\t') {
+            col = (Math.floor(col / 8) + 1) * 8;
+            pos++;
+          } else if (ws === '\f') {
+            pos++;
+          } else {
+            break;
+          }
+        }
+
+        if (pos === len) {
+          i = pos;
+          break;
+        }
+
+        const first = text[pos]!;
+        if (first === '\r' || first === '\n') {
+          // Blank line: ignore without mutating indent stack or emitting tokens
+          i = skipLineBreak(text, pos);
+          continue;
+        }
+
+        if (first === '#') {
+          // Comment-only line: sub-tokenize without mutating indent stack
+          let end = pos + 1;
+          while (end < len && text[end] !== '\r' && text[end] !== '\n') {
+            end++;
+          }
+          tokens.push(new SimpleToken('#', pos, pos + 1));
+          appendCommentBodyTokens(
+            tokens,
+            text.slice(pos + 1, end),
+            pos + 1,
+            simpleTokenFactory,
+          );
+          i = end < len ? skipLineBreak(text, end) : end;
+          continue;
+        }
+
+        const top = indentStack[indentStack.length - 1]!;
+        let level: number;
+        let invalid = false;
+        if (col > top) {
+          indentStack.push(col);
+          level = indentStack.length - 1;
+        } else if (col === top) {
+          level = indentStack.length - 1;
+        } else {
+          while (
+            indentStack.length > 1 &&
+            indentStack[indentStack.length - 1]! > col
+          ) {
+            indentStack.pop();
+          }
+          if (indentStack[indentStack.length - 1] === col) {
+            level = indentStack.length - 1;
+          } else {
+            level = -1;
+            invalid = true;
+          }
+        }
+
+        tokens.push(
+          new PythonIndentToken(
+            text.slice(lineStart, pos),
+            level,
+            invalid,
+            lineStart,
+            pos,
+          ),
+        );
+        i = pos;
+        atLineStart = false;
+        hasCodeOnLine = false;
+        continue;
+      }
+
+      const c = text[i]!;
+
+      // 2. Explicit line continuation
+      if (
+        c === '\\' &&
+        i + 1 < len &&
+        (text[i + 1] === '\n' || text[i + 1] === '\r')
+      ) {
+        i = skipLineBreak(text, i + 1);
+        continue;
+      }
+
+      // 3. Horizontal whitespace
+      if (c === ' ' || c === '\t' || c === '\f' || c === '\u000B') {
+        i++;
+        continue;
+      }
+
+      // 4. Line breaks
+      if (c === '\r' || c === '\n') {
+        const nlStart = i;
+        const nlEnd = skipLineBreak(text, i);
+        if (bracketDepth === 0) {
+          if (hasCodeOnLine) {
+            tokens.push(
+              new PythonNewlineToken(
+                text.slice(nlStart, nlEnd),
+                nlStart,
+                nlEnd,
+              ),
+            );
+          }
+          atLineStart = true;
+          hasCodeOnLine = false;
+        } else {
+          atLineStart = false;
+        }
+        i = nlEnd;
+        continue;
+      }
+
+      // 5. Inline comment
+      if (c === '#') {
+        let end = i + 1;
+        while (end < len && text[end] !== '\r' && text[end] !== '\n') {
+          end++;
+        }
+        tokens.push(new SimpleToken('#', i, i + 1));
+        appendCommentBodyTokens(
+          tokens,
+          text.slice(i + 1, end),
+          i + 1,
+          simpleTokenFactory,
+        );
+        i = end;
+        continue;
+      }
+
+      // 6. String literals (with optional r/u/b/f/rb/br/rf/fr prefix)
+      const pyQuotePos = findPythonStringQuotePos(text, i);
+      if (pyQuotePos !== -1) {
+        const end = scanPythonString(text, pyQuotePos);
+        tokens.push(new SimpleToken(text.slice(i, end), i, end));
+        hasCodeOnLine = true;
+        i = end;
+        continue;
+      }
+
+      // 7. Numeric literals
+      if (
+        isAsciiDigit(c) ||
+        (c === '.' && i + 1 < len && isAsciiDigit(text[i + 1]!))
+      ) {
+        const numRe = new RegExp(
+          PY_NUMBER_PATTERN.source,
+          PY_NUMBER_PATTERN.flags,
+        );
+        numRe.lastIndex = i;
+        const numMatch = numRe.exec(text);
+        if (numMatch) {
+          const raw = numMatch[0];
+          const end = i + raw.length;
+          tokens.push(new SimpleToken(raw, i, end));
+          hasCodeOnLine = true;
+          i = end;
+          continue;
+        }
+      }
+
+      // 8. Identifiers and keywords
+      if (isPyIdentStart(c)) {
+        let end = i + 1;
+        while (end < len && isPyIdentPart(text[end]!)) {
+          end++;
+        }
+        tokens.push(new SimpleToken(text.slice(i, end), i, end));
+        hasCodeOnLine = true;
+        i = end;
+        continue;
+      }
+
+      // 9. Multi-character operators and single-character symbols
+      let matchedOp: string | null = null;
+      for (const op of PY_MULTI_CHAR_OPS) {
+        if (text.startsWith(op, i)) {
+          matchedOp = op;
+          break;
+        }
+      }
+
+      if (matchedOp !== null) {
+        const end = i + matchedOp.length;
+        tokens.push(new SimpleToken(matchedOp, i, end));
+        hasCodeOnLine = true;
+        i = end;
+        continue;
+      }
+
+      tokens.push(new SimpleToken(c, i, i + 1));
+      if (c === '(' || c === '[' || c === '{') {
+        bracketDepth++;
+      } else if (c === ')' || c === ']' || c === '}') {
+        bracketDepth = Math.max(0, bracketDepth - 1);
+      }
+      hasCodeOnLine = true;
+      i++;
+    }
+
+    while (
+      tokens.length > 0 &&
+      tokens[tokens.length - 1] instanceof PythonNewlineToken
+    ) {
+      tokens.pop();
+    }
+
+    return tokens;
+  },
+};
+
 /**
  * Built-in tokenizers and factories for custom regex-based tokenizers.
  */
@@ -655,4 +1043,5 @@ export const Tokenizer = {
   SQL_IGNORING_COMMENTS,
   CSHARP,
   TYPESCRIPT,
+  PYTHON,
 } as const;
