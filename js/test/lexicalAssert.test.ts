@@ -9,8 +9,8 @@ import {
 expect.extend({ toEqualStructurally });
 
 declare module 'vitest' {
-  interface Assertion<T = any> {
-    toEqualStructurally(expected: string, tokenizer?: Tokenizer): T;
+  interface Assertion<R extends void | Promise<void> = void, T = unknown> {
+    toEqualStructurally(expected: string, tokenizer?: Tokenizer): R;
   }
   interface AsymmetricMatchersContaining {
     toEqualStructurally(expected: string, tokenizer?: Tokenizer): any;
