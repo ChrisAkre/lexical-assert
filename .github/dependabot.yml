@@ -1,0 +1,27 @@
+version: 2
+updates:
+  # GitHub Actions workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  # Java (Maven)
+  - package-ecosystem: "maven"
+    directory: "/" # Change if pom.xml is in a subdirectory (e.g., "/java")
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+
+  # JavaScript / TypeScript (npm)
+  - package-ecosystem: "npm"
+    directory: "/" # Change if package.json is in a subdirectory (e.g., "/ts" or "/js")
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
